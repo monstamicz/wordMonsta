@@ -1,0 +1,389 @@
+/* ── Host — full screen, same dark base as mGame ── */
+:host {
+    display: block;
+    position: fixed;
+    overflow: hidden;
+    background: #0d0d0d;
+    color: #e0e0e0;
+    top: 0; left: 0; bottom: 0; right: 0;
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    z-index: 9999;
+    box-sizing: border-box;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    user-select: none;
+}
+
+/* ── Animated hacker grid background ── */
+:host::before {
+    content: '';
+    position: absolute;
+    top: -50%; left: -50%;
+    width: 200%; height: 200%;
+    background-image:
+        linear-gradient(90deg, rgba(0,255,0,0.05) 1px, transparent 1px),
+        linear-gradient(rgba(0,255,0,0.05) 1px, transparent 1px);
+    background-size: 20px 20px;
+    animation: hackerGrid 30s linear infinite;
+    pointer-events: none;
+    z-index: 0;
+}
+
+@keyframes hackerGrid {
+    0%   { transform: translate(0, 0); }
+    100% { transform: translate(20px, 20px); }
+}
+
+/* ── Root container ── */
+.mLogin-container {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+}
+
+/* ── Title — identical to mGame ── */
+.title {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    font-size: 20px;
+    font-weight: bold;
+    font-family: 'Courier New', Courier, monospace;
+    padding: 6px 12px;
+    border-radius: 6px;
+    color: #ff6b00;
+    text-shadow: 0 0 8px #ff6b00;
+    animation: colorShift 6s infinite alternate;
+    transform-origin: center;
+    z-index: 2;
+}
+
+@keyframes colorShift {
+    0%   { color: #ff6b00; text-shadow: 0 0 8px #ff6b00; }
+    33%  { color: #00e0ff; text-shadow: 0 0 8px #00e0ff; }
+    66%  { color: #66bb6a; text-shadow: 0 0 8px #66bb6a; }
+    100% { color: #ff6b00; text-shadow: 0 0 8px #ff6b00; }
+}
+
+/* ── Floating background words — identical to mGame ── */
+.floating-words-container {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+}
+
+.floating-word {
+    position: absolute;
+    color: hsl(0, 0%, 100%);
+    font-size: 14px;
+    font-family: 'Courier New', Courier, monospace;
+    opacity: 0.15;
+    white-space: nowrap;
+    text-shadow: 0 0 8px #ffffff;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+}
+
+@keyframes floatX  { 0%{transform:translateX(0)} 50%{transform:translateX(20vw)} 100%{transform:translateX(0)} }
+@keyframes floatY  { 0%{transform:translateY(0)} 50%{transform:translateY(-20vh)} 100%{transform:translateY(0)} }
+@keyframes floatXY { 0%{transform:translate(0,0)} 25%{transform:translate(5vw,-5vh)} 50%{transform:translate(-10vw,10vh)} 75%{transform:translate(10vw,-10vh)} 100%{transform:translate(0,0)} }
+@keyframes floatCircle { 0%{transform:rotate(0deg) translateX(30px) rotate(0deg)} 100%{transform:rotate(360deg) translateX(30px) rotate(-360deg)} }
+
+.floatX      { animation-name: floatX; }
+.floatY      { animation-name: floatY; }
+.floatXY     { animation-name: floatXY; }
+.floatCircle { animation-name: floatCircle; }
+
+/* ── Login / Register card ── */
+.card-container {
+    position: relative;
+    z-index: 2;
+    width: 360px;
+    background: rgba(13, 13, 13, 0.85);
+    border: 1px solid #2a2a2a;
+    border-radius: 10px;
+    padding: 2rem 2.5rem 2.5rem;
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.6), 0 0 1px rgba(0,255,100,0.08);
+    backdrop-filter: blur(4px);
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+/* ── Tabs ── */
+.tabs {
+    display: flex;
+    gap: 0;
+    margin-bottom: 2rem;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+.tabs button {
+    flex: 1;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: #555;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.85rem;
+    font-weight: bold;
+    letter-spacing: 2px;
+    padding: 0.6rem 0;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+    margin-bottom: -1px;
+}
+
+.tabs button:hover:not(:disabled) {
+    color: #aaa;
+}
+
+/* Login tab active — green */
+.tabs button.login-active {
+    color: #4CAF50;
+    border-bottom: 2px solid #4CAF50;
+    text-shadow: 0 0 6px rgba(76,175,80,0.4);
+}
+
+/* Register tab active — blue */
+.tabs button.register-active {
+    color: #0089ff;
+    border-bottom: 2px solid #0089ff;
+    text-shadow: 0 0 6px rgba(0,137,255,0.4);
+}
+
+.tabs button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* ── Form ── */
+.form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.4rem;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.field-label {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.7rem;
+    letter-spacing: 2px;
+    color: #ffffff;
+}
+
+.field-input {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid #333;
+    border-radius: 0;
+    color: #4CAF50;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 1.1rem;
+    padding: 0.4rem 0;
+    outline: none;
+    box-shadow: none;
+    width: 100%;
+    transition: border-color 0.2s;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
+.field-input::placeholder {
+    color: #333;
+    font-size: 0.9rem;
+}
+
+.field-input:focus {
+    border-bottom-color: #4CAF50;
+    box-shadow: none;
+    outline: none;
+}
+
+/* Register form overrides — blue */
+.form.register .field-input {
+    color: #0089ff;
+}
+
+.form.register .field-input:focus {
+    border-bottom-color: #0089ff;
+}
+
+.form.register .field-input::placeholder {
+    color: #1a3a5c;
+}
+
+/* ── Password row with eye toggle ── */
+.input-row {
+    display: flex;
+    align-items: flex-end; /* align on the bottom border baseline */
+    gap: 0;
+    border-bottom: 2px solid #333; /* single shared underline */
+}
+
+.input-row .field-input {
+    flex: 1;
+    border-bottom: none; /* underline comes from .input-row */
+}
+
+.input-row .field-input:focus {
+    border-bottom: none;
+}
+
+.eye-btn {
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    border-radius: 0;
+    padding: 0.3rem 0.3rem 0.4rem;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.eye-btn:focus {
+    outline: none;
+}
+
+/* Shared underline colour changes on input focus */
+.input-row:focus-within {
+    border-bottom-color: #4CAF50;
+}
+
+.form.register .input-row:focus-within {
+    border-bottom-color: #0089ff;
+}
+
+.eye-icon {
+    width: 18px;
+    height: 18px;
+    stroke: #555;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: stroke 0.2s;
+}
+
+.eye-btn:hover .eye-icon {
+    stroke: #aaa;
+}
+
+/* Register eye icon — blue hover */
+.form.register .eye-btn:hover .eye-icon {
+    stroke: #0089ff;
+}
+
+/* ── Submit button — login: green (START tile), register: blue (GEM tile) ── */
+.submit-btn {
+    margin-top: 0.5rem;
+    width: 100%;
+    padding: 0.75rem;
+    background: linear-gradient(135deg, #00cc66, #007f3f);
+    color: #ffffff;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.9rem;
+    font-weight: bold;
+    letter-spacing: 3px;
+    border: 1px solid #00ff99;
+    border-radius: 6px;
+    cursor: pointer;
+    text-shadow: 0 0 6px #00ff99;
+    box-shadow: 0 0 8px rgba(0, 255, 128, 0.3);
+    transition: box-shadow 0.2s, opacity 0.2s;
+    animation: flashStart 1.8s infinite;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.submit-btn:hover:not(:disabled) {
+    box-shadow: 0 0 16px rgba(0, 255, 128, 0.6);
+}
+
+.form.register .submit-btn {
+    background: linear-gradient(135deg, #0089ff, #0055d5);
+    border: 1px solid #00d4ff;
+    text-shadow: 0 0 6px #00d4ff;
+    box-shadow: 0 0 8px rgba(0, 180, 255, 0.4);
+}
+
+.form.register .submit-btn:hover:not(:disabled) {
+    box-shadow: 0 0 16px rgba(0, 180, 255, 0.7);
+}
+
+.submit-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    animation: none;
+}
+
+@keyframes flashStart {
+    0%, 100% { opacity: 1; }
+    50%       { opacity: 0.75; }
+}
+
+/* ── Messages ── */
+.error-msg {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.8rem;
+    color: #ff4c4c;
+    text-shadow: 0 0 5px rgba(255,76,76,0.5);
+    text-align: center;
+    animation: fadeIn 0.3s ease;
+}
+
+.success-msg {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 0.8rem;
+    color: #0089ff;
+    text-shadow: 0 0 5px rgba(0,137,255,0.5);
+    text-align: center;
+    animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Reset overlay ── */
+.reset-overlay {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw; height: 100vh;
+    background-color: rgba(13,13,13,0.92);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 9999;
+}
+
+.reset-text {
+    color: #00ff66;
+    font-size: 24px;
+    font-family: 'Courier New', monospace;
+    text-shadow: 0 0 10px #00ff66;
+    animation: pulseText 1s infinite;
+}
+
+@keyframes pulseText {
+    0%, 100% { transform: scale(1);   opacity: 1; }
+    50%       { transform: scale(1.1); opacity: 0.6; }
+}

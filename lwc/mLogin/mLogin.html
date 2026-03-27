@@ -1,0 +1,192 @@
+<template>
+    <div class="mLogin-container">
+
+        <!-- Animated floating words background -->
+        <div class="floating-words-container">
+            <template for:each={floatingWords} for:item="word">
+                <span
+                    key={word.id}
+                    class={word.computedClass}
+                    style={word.style}
+                >{word.text}</span>
+            </template>
+        </div>
+
+        <!-- Title -->
+        <div class="title">wordMonsta 6</div>
+
+        <!-- Login / Register Card -->
+        <div class="card-container">
+
+            <!-- Mode toggle tabs -->
+            <div class="tabs">
+                <button
+                    class={loginTabClass}
+                    onclick={showLogin}
+                    disabled={isLoading}
+                >LOGIN</button>
+                <button
+                    class={registerTabClass}
+                    onclick={showRegister}
+                    disabled={isLoading}
+                >REGISTER</button>
+            </div>
+
+            <!-- LOGIN FORM -->
+            <template if:true={isLoginMode}>
+                <div class="form">
+                    <div class="field">
+                        <label class="field-label">USERNAME</label>
+                        <input
+                            type="text"
+                            class="field-input"
+                            data-id="login-username"
+                            value={loginUsername}
+                            oninput={handleLoginUsername}
+                            onkeydown={handleKeyDown}
+                            placeholder="enter username"
+                            maxlength="30"
+                            spellcheck="false"
+                            autocomplete="off"
+                        />
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label">PASSWORD</label>
+                        <div class="input-row">
+                            <input
+                                type={loginPasswordType}
+                                class="field-input"
+                                data-id="login-password"
+                                value={loginPassword}
+                                oninput={handleLoginPassword}
+                                onkeydown={handleKeyDown}
+                                placeholder="enter password"
+                                maxlength="50"
+                                autocomplete="off"
+                            />
+                            <button class="eye-btn" onclick={toggleLoginPassword} tabindex="-1">
+                                <template if:true={showLoginPassword}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                </template>
+                                <template if:false={showLoginPassword}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <template if:true={errorMessage}>
+                        <div class="error-msg">{errorMessage}</div>
+                    </template>
+
+                    <button class="submit-btn" onclick={handleLoginSubmit} disabled={isLoading}>
+                        <template if:false={isLoading}>LOGIN</template>
+                        <template if:true={isLoading}>...</template>
+                    </button>
+                </div>
+            </template>
+
+            <!-- REGISTER FORM -->
+            <template if:false={isLoginMode}>
+                <div class={registerFormClass}>
+                    <div class="field">
+                        <label class="field-label">PLAYER NAME</label>
+                        <input
+                            type="text"
+                            class="field-input"
+                            data-id="reg-playername"
+                            value={regPlayerName}
+                            oninput={handleRegPlayerName}
+                            onkeydown={handleKeyDown}
+                            placeholder="display name"
+                            maxlength="20"
+                            spellcheck="false"
+                            autocomplete="off"
+                        />
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label">USERNAME</label>
+                        <input
+                            type="text"
+                            class="field-input"
+                            data-id="reg-username"
+                            value={regUsername}
+                            oninput={handleRegUsername}
+                            onkeydown={handleKeyDown}
+                            placeholder="choose a username"
+                            maxlength="30"
+                            spellcheck="false"
+                            autocomplete="off"
+                        />
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label">PASSWORD</label>
+                        <div class="input-row">
+                            <input
+                                type={regPasswordType}
+                                class="field-input"
+                                data-id="reg-password"
+                                value={regPassword}
+                                oninput={handleRegPassword}
+                                onkeydown={handleKeyDown}
+                                placeholder="min 6 characters"
+                                maxlength="50"
+                                autocomplete="off"
+                            />
+                            <button class="eye-btn" onclick={toggleRegPassword} tabindex="-1">
+                                <template if:true={showRegPassword}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                </template>
+                                <template if:false={showRegPassword}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label">CONFIRM PASSWORD</label>
+                        <div class="input-row">
+                            <input
+                                type={regConfirmType}
+                                class="field-input"
+                                data-id="reg-confirm"
+                                value={regConfirm}
+                                oninput={handleRegConfirm}
+                                onkeydown={handleKeyDown}
+                                placeholder="repeat password"
+                                maxlength="50"
+                                autocomplete="off"
+                            />
+                            <button class="eye-btn" onclick={toggleRegConfirm} tabindex="-1">
+                                <template if:true={showRegConfirm}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                                </template>
+                                <template if:false={showRegConfirm}>
+                                    <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                </template>
+                            </button>
+                        </div>
+                    </div>
+
+                    <template if:true={errorMessage}>
+                        <div class="error-msg">{errorMessage}</div>
+                    </template>
+
+                    <template if:true={successMessage}>
+                        <div class="success-msg">{successMessage}</div>
+                    </template>
+
+                    <button class="submit-btn" onclick={handleRegisterSubmit} disabled={isLoading}>
+                        <template if:false={isLoading}>CREATE ACCOUNT</template>
+                        <template if:true={isLoading}>...</template>
+                    </button>
+                </div>
+            </template>
+
+        </div>
+    </div>
+</template>

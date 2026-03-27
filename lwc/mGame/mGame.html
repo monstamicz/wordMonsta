@@ -1,0 +1,352 @@
+<template>
+    <div oncontextmenu={disableContextMenu} class={freezeClass}>
+
+        <template if:true={isResetting}>
+            <div class="reset-overlay">
+                <div class="reset-text">Restarting...</div>
+            </div>
+        </template>
+
+        <!-- Floating background words -->
+        <div class="floating-words-container">
+            <template for:each={floatingWords} for:item="word">
+                <span key={word.id} class={word.computedClass} style={word.style} onclick={handleWordClick}>
+                    {word.text}
+                </span>
+            </template>
+        </div>
+
+        <!-- Leaderboard — fixed right panel -->
+        <template if:true={showLeaderboards}>
+            <div class="leaderboard-container">
+                <h2>🏆 LEADERBOARDS</h2>
+                <div class="section">
+                    <h3 class="icon-green">TOP SCORES</h3>
+                    <template for:each={topScores} for:item="entry">
+                        <div class={entry.entryCssClass} key={entry.Id}>
+                            <div class="player">{entry.medal} {entry.Player_Name__c}</div>
+                            <div class={entry.scoreCssClass}>{entry.Total_Score__c}</div>
+                        </div>
+                    </template>
+                </div>
+                <div class="section">
+                    <h3 class="icon-blue">MOST WORDS</h3>
+                    <template for:each={totalWords} for:item="entry">
+                        <div class={entry.entryCssClass} key={entry.Id}>
+                            <div class="player">{entry.medal} {entry.Player_Name__c}</div>
+                            <div class={entry.scoreCssClass}>{entry.Total_Words__c} words</div>
+                        </div>
+                    </template>
+                </div>
+                <div class="section">
+                    <h3 class="icon-red">BEST SCORING WORDS</h3>
+                    <template for:each={bestWords} for:item="entry">
+                        <div class={entry.entryCssClass} key={entry.Id}>
+                            <div class="player">{entry.medal} {entry.Player_Name__c}</div>
+                            <div class={entry.scoreCssClass}>{entry.Best_Word__c} ({entry.Best_Word_Score__c})</div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </template>
+
+        <!-- Title -->
+        <div class="title">wordMonsta 2</div>
+
+        <!-- Timer — fixed top center, circular SVG progress ring -->
+        <template if:true={showTimer}>
+            <template if:false={gameOver}>
+                <div class="timer-area">
+                    <div class="timer-ring-wrapper">
+                        <!-- Background track circle -->
+                        <svg class="timer-svg" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                            <circle class="timer-track" cx="50" cy="50" r="44"/>
+                            <circle class={timerProgressClass} cx="50" cy="50" r="44" style={timerProgressStyle}/>
+                        </svg>
+                        <!-- Number in the centre -->
+                        <div class={timerClass}>{formattedTime}</div>
+                    </div>
+                    <template if:true={showTimeFreeze}>
+                        <div class="freeze-below-timer">TIME FREEZE 🧊</div>
+                    </template>
+                </div>
+            </template>
+        </template>
+
+        <!-- Stats bar — fixed bottom left -->
+        <div class={statsBarClass}>
+            <div class="stats-player">
+                🎮 <strong>{playerName}</strong>
+                <button class="logout-btn" onclick={handleLogout} title="Logout">
+                    <svg class="logout-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                </button>
+            </div>
+            <div class="stats-divider"></div>
+            <div class="stats-item">SCORE <strong>{lastScore}</strong></div>
+            <div class="stats-item">WORDS <strong>{wordCount}</strong></div>
+            <div class="stats-item">BEST <strong>{bestWord}</strong><span class="stats-sub"> [{bestWordScore}]</span></div>
+            <div class="stats-item">PREV <strong>{lastSubmittedWord}</strong><span class="stats-sub"> [{lastWordScore}]</span></div>
+            <template if:true={streakCount}>
+                <div class="streak-badge">🔥 ×{streakCount}</div>
+            </template>
+        </div>
+
+        <!-- Active equipment — middle left, shown during game -->
+        <template if:true={isGameStarted}>
+            <div class="active-items">
+                <template for:each={activeItemsForDisplay} for:item="item">
+                    <div key={item.Id} class={item.blockClass} style={item.blockStyle}>
+                        <div class="active-item-img-wrap">
+                            <img src={item.imageUrl} alt={item.Name} class="active-item-img" />
+                        </div>
+                        <div class="active-item-info">
+                            <template if:true={item.isRainbow}>
+                                <div class="active-item-name active-item-name--rainbow">{item.Name}</div>
+                            </template>
+                            <template if:false={item.isRainbow}>
+                                <div class="active-item-name" style={item.nameStyle}>{item.Name}</div>
+                            </template>
+                            <div class="active-item-desc">{item.Description__c}</div>
+
+                            <!-- Encyclopedia tracker -->
+                            <template if:true={item.isEncyclopedia}>
+                                <div class="item-tracker enc-letter-grid">
+                                    <template for:each={item.encyclopediaLetters} for:item="ltr">
+                                        <span key={ltr.key} class={ltr.cls}>{ltr.letter}</span>
+                                    </template>
+                                </div>
+                            </template>
+
+                            <!-- Storm Gauntlets tracker -->
+                            <template if:true={item.isGauntlets}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-count">
+                                        ⚡ {item.gauntletsCount}× activated
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Frozen Heart tracker -->
+                            <template if:true={item.isFrozenHeart}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-freeze">
+                                        🧊 {item.frozenHeartCount}× freeze extended
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Magic Mirror tracker -->
+                            <template if:true={item.isMagicMirror}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-mirror">
+                                        🔮 {item.magicMirrorCount}× mirror bonus
+                                    </div>
+                                    <template if:true={item.hasMagicMirrorWords}>
+                                        <div class="item-tracker-mirror-words">
+                                            {item.magicMirrorWords}
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+
+                            <!-- Rainbow Gem tracker -->
+                            <template if:true={item.isRainbowGem}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-rainbow">
+                                        🌈 {item.rainbowGemCount}× score doubled
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Gold Knuckle tracker -->
+                            <template if:true={item.isGoldKnuckle}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-gold">
+                                        ⚡ total bonus: +{item.goldKnuckleTotal}
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Crystal Earrings tracker -->
+                            <template if:true={item.isEarrings}>
+                                <div class="item-tracker">
+                                    <div class="item-tracker-earrings">
+                                        ✨ {item.earringsCount}× repeat bonus
+                                    </div>
+                                    <template if:true={item.hasEarringsWords}>
+                                        <div class="item-tracker-earrings-words">
+                                            {item.earringsWords}
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </template>
+
+        <!-- Encyclopedia bonus notification -->
+        <template if:true={showEncyclopediaBonus}>
+            <div class="encyclopedia-bonus">
+                📖 ALL LETTERS USED! +25 BONUS
+            </div>
+        </template>
+
+        <!-- ── Main game column — centered on screen ── -->
+        <div class="container">
+
+            <!-- Pre-game player name — centred above selected tiles -->
+            <template if:false={isGameStarted}>
+                <div class="player-name-input">
+                    <label class="hi">Hi </label>
+                    <span class="playernameinput">{playerName}</span>
+                    <button class="logout-btn logout-btn--pregame" onclick={handleLogout} title="Logout">
+                        <svg class="logout-icon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                            <polyline points="16 17 21 12 16 7"/>
+                            <line x1="21" y1="12" x2="9" y2="12"/>
+                        </svg>
+                    </button>
+                </div>
+            </template>
+
+            <!-- Selected tiles row -->
+            <div class="selected-row2">
+                <div class="selected-tiles">
+                    <template for:each={selectedTiles} for:item="tile" for:index="index">
+                        <button
+                            key={tile.id}
+                            class={tile.cssClass}
+                            data-index={index}
+                            onclick={handleSelectedClick}
+                        >
+                            {tile.letter}
+                            <template if:true={tile.counter}>
+                                <span class="tile-counter">{tile.counter}</span>
+                            </template>
+                        </button>
+                    </template>
+                </div>
+                <div class={scorePreviewClass}>{scorePreviewText}</div>
+            </div>
+
+            <!-- Letter grid -->
+            <div class="grid">
+                <template for:each={computedLetters} for:item="tile">
+                    <button
+                        key={tile.id}
+                        class={tile.cssClass}
+                        onclick={handleLetterClick}
+                        data-id={tile.id}
+                        disabled={tile.isDisabled}>
+                        {tile.letter}
+                        <template if:true={tile.counter}>
+                            <span class="tile-counter">{tile.counter}</span>
+                        </template>
+                    </button>
+                </template>
+            </div>
+
+            <!-- Equipment selection — overlays grid, shown only before game starts -->
+            <template if:false={isGameStarted}>
+                <div class="equipment-panel">
+                    <div class="equipment-header">
+                        <span class="equipment-title">CHOOSE EQUIPMENT</span>
+                        <span class="equipment-count">{selectedCount}/2</span>
+                    </div>
+
+                    <div class="item-grid">
+                        <template for:each={itemsForDisplay} for:item="item">
+                            <div
+                                key={item.Id}
+                                class={item.cssClass}
+                                style={item.cardStyle}
+                                data-code={item.Code__c}
+                                onclick={handleItemClick}
+                                onmouseenter={handleItemMouseEnter}
+                                onmouseleave={handleItemMouseLeave}
+                            >
+                                <img
+                                    src={item.imageUrl}
+                                    alt={item.Name}
+                                    class="item-img"
+                                    onerror={handleImgError}
+                                />
+                                <template if:true={item.isHovered}>
+                                    <div class={item.tooltipClass} style={item.tooltipStyle}>
+                                        <template if:true={item.isRainbow}>
+                                            <div class="item-tooltip-name item-tooltip-name--rainbow">{item.Name}</div>
+                                        </template>
+                                        <template if:false={item.isRainbow}>
+                                            <div class={item.tooltipNameClass} style={item.nameStyle}>{item.Name}</div>
+                                        </template>
+                                        <div class="item-tooltip-desc">{item.Description__c}</div>
+                                    </div>
+                                </template>
+                                <template if:true={item.isRainbow}>
+                                    <div class="item-name item-name--rainbow">{item.Name}</div>
+                                </template>
+                                <template if:false={item.isRainbow}>
+                                    <div class="item-name" style={item.nameStyle}>{item.Name}</div>
+                                </template>
+                                <template if:true={item.isSelected}>
+                                    <div class="item-check">✓</div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+
+                    <button
+                        class={confirmBtnClass}
+                        onclick={handleItemConfirm}
+                        disabled={cannotConfirmItems}
+                    >
+                        <template if:true={canConfirmItems}>⚔️ START BATTLE</template>
+                        <template if:false={canConfirmItems}>SELECT {selectedCount}/2 ITEMS</template>
+                    </button>
+                </div>
+            </template>
+
+        </div>
+
+        <!-- Quick Guide — bottom left -->
+        <div class="guide-wrapper" onmouseover={showGuide} onmouseout={hideGuide}>
+            <div class="guide-title">Quick Guide</div>
+            <template if:true={isGuideVisible}>
+                <ul class="guide">
+                    <li>
+                        <strong>Controls</strong>
+                        <ul>
+                            <li><div class="icon-red">DELETE [BACKSPACE]</div> - Single press removes last letter. Hold to clear word.</li>
+                            <li><div class="icon-green">SCRAMBLE [SPACE]</div> - Randomizes grid letters. Costs 15 points.</li>
+                            <li><div class="icon-blue">SUBMIT [ENTER]</div> - Submit word.</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>How to Play</strong>
+                        <ul>
+                            <li>Click any <b class="icon-green">START</b> tile to begin.</li>
+                            <li>Build words using the 4×4 letter grid.</li>
+                            <li>Click any <b class="icon-red">GAME OVER</b> tile to play again.</li>
+                        </ul>
+                    </li>
+                    <li>
+                        <strong>Tiles</strong>
+                        <ul>
+                            <li><div>GREY</div> — 1–5pts based on letter rarity</li>
+                            <li><div class="icon-red">RED (Flame)</div> — +30% score per tile</li>
+                            <li><div class="icon-blue">BLUE (Gem)</div> — +45% score, freezes timer 10s</li>
+                            <li><div class="icon-green">GREEN (Lightning)</div> — +60% score, reshuffles all normal tiles</li>
+                        </ul>
+                    </li>
+                </ul>
+            </template>
+        </div>
+
+    </div>
+</template>

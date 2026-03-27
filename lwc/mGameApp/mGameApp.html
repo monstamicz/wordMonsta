@@ -1,0 +1,8 @@
+<template>
+    <template if:true={showLogin}>
+        <c-m-login onloginsuccess={handleLoginSuccess}></c-m-login>
+    </template>
+    <template if:false={showLogin}>
+        <c-m-game onlogout={handleLogout}></c-m-game>
+    </template>
+</template>
