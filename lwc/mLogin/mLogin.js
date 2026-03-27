@@ -16,31 +16,33 @@ const FLOATING_WORDS = [
 export default class mLogin extends LightningElement {
 
     // ─── Mode ────────────────────────────────────────────────────────────────
-    @track isLoginMode = true;
+    // Primitives are reactive by default in LWC — @track not required.
+    isLoginMode = true;
 
     // ─── Login fields ─────────────────────────────────────────────────────────
-    @track loginUsername = '';
-    @track loginPassword = '';
+    loginUsername = '';
+    loginPassword = '';
 
     // ─── Register fields ──────────────────────────────────────────────────────
-    @track regPlayerName = '';
-    @track regUsername   = '';
-    @track regPassword   = '';
-    @track regConfirm    = '';
+    regPlayerName = '';
+    regUsername   = '';
+    regPassword   = '';
+    regConfirm    = '';
 
     // ─── State ────────────────────────────────────────────────────────────────
-    @track isLoading      = false;
-    @track errorMessage   = '';
-    @track successMessage = '';
-    @track showLoginPassword = false;
-    @track showRegPassword   = false;
-    @track showRegConfirm    = false;
-    @track floatingWords  = [];
+    isLoading         = false;
+    errorMessage      = '';
+    successMessage    = '';
+    showLoginPassword = false;
+    showRegPassword   = false;
+    showRegConfirm    = false;
+
+    // Array of objects — keep @track so LWC detects deep mutations
+    @track floatingWords = [];
 
     // ─── Lifecycle ────────────────────────────────────────────────────────────
 
     connectedCallback() {
-        // Clear password fields on mount — ensures clean state after logout
         this.loginPassword = '';
         this.regPassword   = '';
         this.regConfirm    = '';
@@ -183,7 +185,7 @@ export default class mLogin extends LightningElement {
         });
     }
 
-    // ─── Private helpers ─────────────────────────────────────────────────────
+    // ─── Private helpers ──────────────────────────────────────────────────────
 
     toggleLoginPassword() { this.showLoginPassword = !this.showLoginPassword; }
     toggleRegPassword()   { this.showRegPassword   = !this.showRegPassword; }
@@ -209,9 +211,7 @@ export default class mLogin extends LightningElement {
     }
 
     _navigateToGame(playerName, playerId) {
-        // Store in shared session so mGame can read it reliably on mount
         setSession(playerName, playerId);
-        // Fire event to parent (mGameApp) to switch view
         this.dispatchEvent(new CustomEvent('loginsuccess'));
     }
 

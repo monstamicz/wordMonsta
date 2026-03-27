@@ -1,9 +1,9 @@
-public without sharing class ItemImageTriggerHandler {
+public with sharing class ItemImageTriggerHandler {
 
     public static void handleAfterInsert(List<ContentDocumentLink> links) {
 
         // Only process links where the LinkedEntity is an Item__c record
-        Set<Id> itemIds     = new Set<Id>();
+        Set<Id> itemIds      = new Set<Id>();
         Map<Id, Id> itemToDocMap = new Map<Id, Id>(); // ItemId → ContentDocumentId
 
         for (ContentDocumentLink link : links) {
@@ -71,7 +71,7 @@ public without sharing class ItemImageTriggerHandler {
             Id versionId = itemToVersionMap.get(itemId);
             if (versionUrlMap.containsKey(versionId)) {
                 itemsToUpdate.add(new Item__c(
-                    Id          = itemId,
+                    Id           = itemId,
                     Image_URL__c = versionUrlMap.get(versionId)
                 ));
             }

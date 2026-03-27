@@ -13,7 +13,7 @@
         </div>
 
         <!-- Title -->
-        <div class="title">wordMonsta 6</div>
+        <div class="title">wordMonsta 3</div>
 
         <!-- Login / Register Card -->
         <div class="card-container">
@@ -33,7 +33,7 @@
             </div>
 
             <!-- LOGIN FORM -->
-            <template if:true={isLoginMode}>
+            <template lwc:if={isLoginMode}>
                 <div class="form">
                     <div class="field">
                         <label class="field-label">USERNAME</label>
@@ -66,29 +66,29 @@
                                 autocomplete="off"
                             />
                             <button class="eye-btn" onclick={toggleLoginPassword} tabindex="-1">
-                                <template if:true={showLoginPassword}>
+                                <template lwc:if={showLoginPassword}>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                                 </template>
-                                <template if:false={showLoginPassword}>
+                                <template lwc:else>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 </template>
                             </button>
                         </div>
                     </div>
 
-                    <template if:true={errorMessage}>
+                    <template lwc:if={errorMessage}>
                         <div class="error-msg">{errorMessage}</div>
                     </template>
 
                     <button class="submit-btn" onclick={handleLoginSubmit} disabled={isLoading}>
-                        <template if:false={isLoading}>LOGIN</template>
-                        <template if:true={isLoading}>...</template>
+                        <template lwc:if={isLoading}>...</template>
+                        <template lwc:else>LOGIN</template>
                     </button>
                 </div>
             </template>
 
             <!-- REGISTER FORM -->
-            <template if:false={isLoginMode}>
+            <template lwc:else>
                 <div class={registerFormClass}>
                     <div class="field">
                         <label class="field-label">PLAYER NAME</label>
@@ -137,10 +137,10 @@
                                 autocomplete="off"
                             />
                             <button class="eye-btn" onclick={toggleRegPassword} tabindex="-1">
-                                <template if:true={showRegPassword}>
+                                <template lwc:if={showRegPassword}>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                                 </template>
-                                <template if:false={showRegPassword}>
+                                <template lwc:else>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 </template>
                             </button>
@@ -162,27 +162,27 @@
                                 autocomplete="off"
                             />
                             <button class="eye-btn" onclick={toggleRegConfirm} tabindex="-1">
-                                <template if:true={showRegConfirm}>
+                                <template lwc:if={showRegConfirm}>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
                                 </template>
-                                <template if:false={showRegConfirm}>
+                                <template lwc:else>
                                     <svg viewBox="0 0 24 24" class="eye-icon"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 </template>
                             </button>
                         </div>
                     </div>
 
-                    <template if:true={errorMessage}>
+                    <template lwc:if={errorMessage}>
                         <div class="error-msg">{errorMessage}</div>
                     </template>
 
-                    <template if:true={successMessage}>
+                    <template lwc:if={successMessage}>
                         <div class="success-msg">{successMessage}</div>
                     </template>
 
                     <button class="submit-btn" onclick={handleRegisterSubmit} disabled={isLoading}>
-                        <template if:false={isLoading}>CREATE ACCOUNT</template>
-                        <template if:true={isLoading}>...</template>
+                        <template lwc:if={isLoading}>...</template>
+                        <template lwc:else>CREATE ACCOUNT</template>
                     </button>
                 </div>
             </template>

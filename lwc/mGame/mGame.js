@@ -1,14 +1,14 @@
 import { LightningElement, wire, track } from 'lwc';
 import { getSession, clearSession } from 'c/gameSession';
-import SOUNDS     from '@salesforce/resourceUrl/sounds';
+import SOUNDS        from '@salesforce/resourceUrl/sounds';
+import DICTIONARY_URL from '@salesforce/resourceUrl/dictionary';
 import { refreshApex } from '@salesforce/apex';
 
-import getTopScoreEntries from '@salesforce/apex/mGame.getTopScoreEntries';
-import getTotalWordEntries from '@salesforce/apex/mGame.getTotalWordEntries';
-import getBestWordEntries from '@salesforce/apex/mGame.getBestWordEntries';
+import getTopScoreEntries    from '@salesforce/apex/mGame.getTopScoreEntries';
+import getTotalWordEntries   from '@salesforce/apex/mGame.getTotalWordEntries';
+import getBestWordEntries    from '@salesforce/apex/mGame.getBestWordEntries';
 import submitLeaderboardEntry from '@salesforce/apex/mGame.submitLeaderboardEntry';
-import getDictionaryContent from '@salesforce/apex/mGame.getDictionaryContent';
-import getAvailableItems    from '@salesforce/apex/mGame.getAvailableItems';
+import getAvailableItems     from '@salesforce/apex/mGame.getAvailableItems';
 
 import { RefreshEvent } from 'lightning/refresh';
 
@@ -51,6 +51,9 @@ const TILE_TYPE_PRIORITY = { lightning: 0, chocolate: 1, gem: 2, flame: 3, norma
 const MEDALS = ['🏆 ', '🥈', '🥉', '4️⃣', '5️⃣'];
 
 const ANIMATION_TYPES = ['floatX', 'floatY', 'floatXY', 'floatCircle'];
+
+// Max floating words kept in state — older entries pruned to prevent unbounded growth
+const MAX_FLOATING_WORDS = 20;
 
 const audioCache = {
     start:    new Audio(`${SOUNDS}/start.mp3`),
@@ -109,7 +112,7 @@ const MAX_PER_RARE = 2;
 const MODERATE_POOL = ['G','W','Y','B','V','K','H','L','D','C','M','F','P'];
 
 /** Cap each rare letter (J/X/Q/Z) to a max of MAX_PER_RARE occurrences on the board.
- *  e.g. max 2 J's, max 2 X's, etc. Extras replaced with moderate letters. */
+ *  Extras replaced with moderate letters. */
 function capRareLetters(tiles) {
     const counts = {};
     tiles.forEach((t, i) => {
@@ -119,12 +122,10 @@ function capRareLetters(tiles) {
     });
     Object.values(counts).forEach(indices => {
         if (indices.length <= MAX_PER_RARE) return;
-        // Shuffle indices so we don't always keep the first occurrences
         for (let i = indices.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
             [indices[i], indices[j]] = [indices[j], indices[i]];
         }
-        // Replace excess occurrences with a moderate letter
         indices.slice(MAX_PER_RARE).forEach(i => {
             tiles[i].letter = MODERATE_POOL[Math.floor(Math.random() * MODERATE_POOL.length)];
         });
@@ -135,19 +136,17 @@ function capRareLetters(tiles) {
 /** Guarantee at least 3 vowels on the board.
  *  Replaces random normal tiles with vowels until the minimum is met. */
 const VOWELS = new Set(['A','E','I','O','U']);
-const VOWEL_POOL = ['E','E','E','A','A','O','O','I','I','U']; // weighted pool
+const VOWEL_POOL = ['E','E','E','A','A','O','O','I','I','U'];
 const MIN_VOWELS = 3;
 
 function ensureVowel(tiles) {
     const vowelCount = tiles.filter(t => VOWELS.has(t.letter)).length;
     if (vowelCount >= MIN_VOWELS) return tiles;
 
-    // Collect non-vowel normal tiles as candidates for replacement
     const candidates = tiles.filter(t => t.type === 'normal' && !t.used && !VOWELS.has(t.letter));
 
     let needed = MIN_VOWELS - vowelCount;
     for (let i = 0; i < Math.min(needed, candidates.length); i++) {
-        // Pick a random candidate (shuffle-style to avoid always picking first tiles)
         const idx = Math.floor(Math.random() * (candidates.length - i)) + i;
         [candidates[i], candidates[idx]] = [candidates[idx], candidates[i]];
         candidates[i].letter = VOWEL_POOL[Math.floor(Math.random() * VOWEL_POOL.length)];
@@ -158,66 +157,68 @@ function ensureVowel(tiles) {
 // ─── Component ───────────────────────────────────────────────────────────────
 
 export default class mGame extends LightningElement {
-    @track letters = [];
-    @track floatingWords = [];
-    @track timeLeft = 120;
-    @track isResetting = false;
-    @track bestWord = '';
-    @track bestWordScore = 0;
-    @track isGuideVisible = false;
-    @track wordCount = 0;
-    @track showLeaderboards = true;
-    @track gameOver = false;
-    @track isGameStarted = false;
-    @track isCurrentWordInvalid = false;
-    @track showTimeFreeze    = false;
-    @track availableItems    = [];
+    // Arrays with deep mutations must keep @track so LWC detects in-place changes.
+    @track letters        = [];
+    @track floatingWords  = [];
+    @track availableItems = [];
     @track selectedItemCodes = [];
-    @track hoveredItemCode   = null;
-    @track playerName = '';
-    @track streakCount = 0;
-    @track lastWordTier = '';
+    @track topScores  = [];
+    @track totalWords = [];
+    @track bestWords  = [];
+
+    // Primitives are reactive by default in LWC — @track not required.
+    timeLeft          = 120;
+    isResetting       = false;
+    bestWord          = '';
+    bestWordScore     = 0;
+    isGuideVisible    = false;
+    wordCount         = 0;
+    showLeaderboards  = true;
+    gameOver          = false;
+    isGameStarted     = false;
+    isCurrentWordInvalid = false;
+    showTimeFreeze    = false;
+    hoveredItemCode   = null;
+    playerName        = '';
+    streakCount       = 0;
+    lastWordTier      = '';
+    showEncyclopediaBonus = false;
 
     // Player data is read from the shared gameSession module in connectedCallback
     playerId = '';
 
-    currentWord = '';
-    usedTileIds = [];
+    currentWord       = '';
+    usedTileIds       = [];
     lastSubmittedWord = '';
-    lastScore = 0;
-    lastWordScore = 0;
-    uidCounter = 0;
-    scrambling = false;
-    holdTimeout     = null;
-    activeItems     = [];
-    _backspaceHeld = false;
-    _lastSubmitTime = 0;
-    _streakTimeout = null;
-    invalidMessage = '';
+    lastScore         = 0;
+    lastWordScore     = 0;
+    uidCounter        = 0;
+    scrambling        = false;
+    holdTimeout       = null;
+    activeItems       = [];
+    _backspaceHeld    = false;
+    _lastSubmitTime   = 0;
+    _streakTimeout    = null;
+    invalidMessage    = '';
     isChangelogVisible = false;
-    showTimer = false;
+    showTimer         = false;
     hasSubmittedFirstWord = false;
     _initialScrambleDone  = false;
-    _usedLetters          = new Set(); // Encyclopedia: tracks all letters used
-    _encyclopediaAwarded  = false;     // Encyclopedia: bonus awarded flag
-    @track showEncyclopediaBonus = false; // visual notification
-    _gauntletsActivations  = 0;           // Storm Gauntlets: times effect fired
-    _frozenHeartActivations  = 0;         // Frozen Heart: times freeze extended
-    _earringsActivations     = 0;         // Crystal Earrings: times repeat bonus fired
-    _goldKnuckleTotalBonus   = 0;         // Gold Knuckle: total lightning bonus scored
-    _rainbowGemActivations   = 0;         // Rainbow Gem: times all-colored-tile bonus fired
-    _magicMirrorWords        = [];         // Magic Mirror: words that activated palindrome bonus
-    _earringsBonusedWords    = new Set(); // Crystal Earrings: words that already got the bonus
+    _usedLetters          = new Set();
+    _encyclopediaAwarded  = false;
+    _gauntletsActivations  = 0;
+    _frozenHeartActivations  = 0;
+    _earringsActivations     = 0;
+    _goldKnuckleTotalBonus   = 0;
+    _rainbowGemActivations   = 0;
+    _magicMirrorWords        = [];
+    _earringsBonusedWords    = new Set();
     isFirstLoad = true;
     freezeTimeout = null;
     timerInterval = null;
     dictionarySet = new Set();
     dictionaryLoaded = false;
     wordsSpelledLog = [];
-
-    @track topScores  = [];
-    @track totalWords = [];
-    @track bestWords  = [];
 
     topScoresResult;
     totalWordsResult;
@@ -254,7 +255,7 @@ export default class mGame extends LightningElement {
     // ─── Lifecycle ───────────────────────────────────────────────────────────
 
     connectedCallback() {
-        // Set browser tab title and favicon — remove all existing icons first
+        // Set browser tab title and favicon
         document.title = 'Word Monsta';
         document.querySelectorAll("link[rel*='icon']").forEach(el => el.remove());
         const favicon = document.createElement('link');
@@ -263,27 +264,25 @@ export default class mGame extends LightningElement {
         favicon.href = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎮</text></svg>";
         document.head.appendChild(favicon);
 
-        // Read player data from shared session store — reliable regardless of mount timing
+        // Read player data from shared session store
         const session = getSession();
-        if (session.playerName) {
-            this.playerName = session.playerName;
-        }
-        if (session.playerId) {
-            this.playerId = session.playerId;
-        }
-        // Dictionary is highest priority — fires immediately
+        if (session.playerName) this.playerName = session.playerName;
+        if (session.playerId)   this.playerId   = session.playerId;
+
+        // Dictionary is highest priority — fires immediately.
+        // Fetched directly from the static resource URL (no Apex hop needed).
+        // Requires the 'dictionary' Static Resource to be set to Public visibility.
         this._loadDictionary();
-        // Items and leaderboard delayed so dictionary Apex call gets priority slot
+
+        // Items and leaderboard delayed so dictionary fetch gets priority
         setTimeout(() => this._loadItems(), 600);
-        this.gameOver = false;
+        this.gameOver     = false;
         this.isGameStarted = false;
 
-        this.boundKeyPress    = this._handleKeyPress.bind(this);
-        this.boundKeyUp       = this._handleKeyUp.bind(this);
-        this.boundBlockDevtools = this._blockDevtools.bind(this);
+        this.boundKeyPress = this._handleKeyPress.bind(this);
+        this.boundKeyUp    = this._handleKeyUp.bind(this);
         window.addEventListener('keydown', this.boundKeyPress);
         window.addEventListener('keyup',   this.boundKeyUp);
-        window.addEventListener('keydown', this.boundBlockDevtools);
 
         requestAnimationFrame(() => {
             this.generateLetters();
@@ -291,28 +290,24 @@ export default class mGame extends LightningElement {
         });
 
         // Trigger an immediate refresh to force fresh data as soon as wires resolve
-        // (wire cache may serve stale data on first load)
-        // Delay leaderboard refresh until after dictionary loads
         setTimeout(() => {
             if (this.dictionaryLoaded) {
                 this._refreshAllLeaderboards();
             } else {
-                // Dictionary still loading — wait a bit more
                 setTimeout(() => this._refreshAllLeaderboards(), 1500);
             }
         }, 2000);
 
-        // Then poll every 5 seconds to keep it live
+        // Poll every 30 seconds — leaderboards don't need sub-second freshness
         this._leaderboardPollInterval = setInterval(
             () => this._refreshAllLeaderboards(),
-            5000
+            30000
         );
     }
 
     disconnectedCallback() {
         window.removeEventListener('keydown', this.boundKeyPress);
         window.removeEventListener('keyup',   this.boundKeyUp);
-        window.removeEventListener('keydown', this.boundBlockDevtools);
         clearInterval(this.timerInterval);
         clearInterval(this._leaderboardPollInterval);
         clearTimeout(this.freezeTimeout);
@@ -321,18 +316,18 @@ export default class mGame extends LightningElement {
     }
 
     renderedCallback() {
-        // No input hydration needed — playerName is displayed via a span.
-        // _initialFocusDone flag kept for leaderboard focus restoration.
         if (!this._initialFocusDone && !this.isGameStarted && !this.gameOver) {
             this._initialFocusDone = true;
         }
     }
 
-    _restoreFocus() {
-        // Player name is now a span — nothing to focus pre-game.
-    }
+    // ─── Computed getters ─────────────────────────────────────────────────────
 
-    // ─── Getters ─────────────────────────────────────────────────────────────
+    /** True when the game has not yet started — used in template instead of if:false. */
+    get isPreGame() { return !this.isGameStarted; }
+
+    /** True when the game is running (not over) — used in timer template. */
+    get isGameActive() { return !this.gameOver; }
 
     get selectedTiles() {
         if (!this.isGameStarted) {
@@ -359,7 +354,6 @@ export default class mGame extends LightningElement {
             const tile = this.letters.find(t => t.id === id);
             if (!tile) return null;
 
-            // Strip any previously applied state classes cleanly (order-safe)
             const baseClass = tile.cssClass
                 .replace(/\bdisabled-selected\b/g, '')
                 .replace(/\bselected\b/g, '')
@@ -369,7 +363,6 @@ export default class mGame extends LightningElement {
             return {
                 ...tile,
                 cssClass: `${baseClass} ${stateClass}`,
-
             };
         }).filter(Boolean);
     }
@@ -405,8 +398,6 @@ export default class mGame extends LightningElement {
     }
 
     get timerProgressStyle() {
-        // SVG circle: r=44, circumference = 2πr ≈ 276.46
-        // stroke-dashoffset depletes from 0 (full) to circumference (empty)
         const circumference = 276.46;
         const pct = Math.max(0, this.timeLeft / 120);
         const offset = circumference * (1 - pct);
@@ -414,7 +405,6 @@ export default class mGame extends LightningElement {
     }
 
     get timerProgressClass() {
-        // stroke color class on the SVG circle element
         if (this.showTimeFreeze) return 'timer-ring timer-ring--freeze';
         if (this.timeLeft <= 15) return 'timer-ring timer-ring--danger';
         if (this.timeLeft <= 40) return 'timer-ring timer-ring--warning';
@@ -427,7 +417,6 @@ export default class mGame extends LightningElement {
         return `mGame-container freeze-active${extended}`;
     }
 
-    // Map item codes to their theme colors
     _itemColor(code) {
         const map = {
             frozen_heart:    '#00d4ff',
@@ -443,8 +432,8 @@ export default class mGame extends LightningElement {
 
     get itemsForDisplay() {
         return this.availableItems.map(item => {
-            const color     = this._itemColor(item.Code__c);
-            const selected  = this.selectedItemCodes.includes(item.Code__c);
+            const color     = this._itemColor(item.code);
+            const selected  = this.selectedItemCodes.includes(item.code);
             const isRainbow = color === 'rainbow';
             const nameStyle = isRainbow ? 'background:linear-gradient(90deg,#f87171,#fb923c,#facc15,#4ade80,#60a5fa,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;' : (color ? `color:${color};` : '');
             const cardStyle = (selected && color && !isRainbow)
@@ -464,11 +453,11 @@ export default class mGame extends LightningElement {
                 tooltipNameClass: isRainbow ? 'item-tooltip-name item-tooltip-name--rainbow' : 'item-tooltip-name',
                 cssClass: [
                     'item-card',
-                    `item-card--${item.Code__c}`,
+                    `item-card--${item.code}`,
                     selected ? 'item-card--selected' : '',
                     this.selectedItemCodes.length >= 2 && !selected ? 'item-card--disabled' : ''
                 ].filter(Boolean).join(' '),
-                isHovered: this.hoveredItemCode === item.Code__c
+                isHovered: this.hoveredItemCode === item.code
             };
         });
     }
@@ -489,9 +478,9 @@ export default class mGame extends LightningElement {
         if (!this.isGameStarted || !this.activeItems || !this.activeItems.length) return [];
         const ALL_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
         return this.activeItems.map(code => {
-            const item = this.availableItems.find(i => i.Code__c === code);
+            const item = this.availableItems.find(i => i.code === code);
             if (!item) return null;
-            const base = { ...item }; // imageUrl already set from _loadItems
+            const base = { ...item };
             const color = this._itemColor(code);
             base.blockClass  = `active-item-block active-item-block--${code}`;
             const isRainbowItem = color === 'rainbow';
@@ -511,13 +500,13 @@ export default class mGame extends LightningElement {
             }
 
             if (code === 'storm_gauntlets') {
-                base.isGauntlets       = true;
-                base.gauntletsCount    = this._gauntletsActivations;
+                base.isGauntlets    = true;
+                base.gauntletsCount = this._gauntletsActivations;
             }
 
             if (code === 'frozen_heart') {
-                base.isFrozenHeart     = true;
-                base.frozenHeartCount  = this._frozenHeartActivations;
+                base.isFrozenHeart    = true;
+                base.frozenHeartCount = this._frozenHeartActivations;
             }
 
             if (code === 'magic_mirror') {
@@ -528,18 +517,17 @@ export default class mGame extends LightningElement {
             }
 
             if (code === 'rainbow_gem') {
-                base.isRainbowGem       = true;
-                base.rainbowGemCount    = this._rainbowGemActivations;
+                base.isRainbowGem    = true;
+                base.rainbowGemCount = this._rainbowGemActivations;
             }
 
             if (code === 'gold_knuckle') {
-                base.isGoldKnuckle       = true;
-                // Current highest lightning counter on the grid
+                base.isGoldKnuckle = true;
                 const lightningTiles = this.letters.filter(t => t.type === 'lightning');
-                base.goldKnuckleCharge   = lightningTiles.length > 0
+                base.goldKnuckleCharge = lightningTiles.length > 0
                     ? Math.max(...lightningTiles.map(t => t.counter || 0))
                     : 0;
-                base.goldKnuckleTotal    = this._goldKnuckleTotalBonus;
+                base.goldKnuckleTotal = this._goldKnuckleTotalBonus;
             }
 
             if (code === 'crystal_earrings') {
@@ -558,7 +546,7 @@ export default class mGame extends LightningElement {
     }
 
     get hoveredItem() {
-        return this.availableItems.find(i => i.Code__c === this.hoveredItemCode) || null;
+        return this.availableItems.find(i => i.code === this.hoveredItemCode) || null;
     }
 
     get statsBarClass() {
@@ -594,10 +582,7 @@ export default class mGame extends LightningElement {
         return `~${score}pts${tier}`;
     }
 
-
-
-    // ─── Public event handlers (bound in template) ───────────────────────────
-
+    // ─── Public event handlers (bound in template) ────────────────────────────
 
     handleLetterClick(event) {
         if (this.scrambling) return;
@@ -671,14 +656,10 @@ export default class mGame extends LightningElement {
         this.currentWord = '';
         this.usedTileIds = [];
 
-        // Capture the plan synchronously before any async work.
         // Chocolate tiles never spin.
-        // After first word submitted: colored tiles (flame/gem/lightning) are also
+        // After first word submitted: colored tiles (flame/gem/lightning) are
         // excluded from spinning — their letter is permanently fixed.
         const LOCKED_TYPES = new Set(['chocolate']);
-        // Lock colored tiles only after the initial scramble has completed.
-        // isGameStarted is true BEFORE the initial scramble, so we use
-        // _initialScrambleDone which flips to true when the first spin finishes.
         if (this._initialScrambleDone) {
             LOCKED_TYPES.add('flame');
             LOCKED_TYPES.add('gem');
@@ -698,9 +679,6 @@ export default class mGame extends LightningElement {
         const interval = 40;
         let   count    = 0;
 
-        // Single interval drives all tiles in lockstep.
-        // Each tick re-fetches every tile by ID from this.letters so mutations
-        // always hit the current live LWC Proxy — no stale captured references.
         const spinInterval = setInterval(() => {
             count++;
             const isFinal = count >= spins;
@@ -716,10 +694,8 @@ export default class mGame extends LightningElement {
             if (isFinal) {
                 clearInterval(spinInterval);
 
-                // Integrity guard: verify no colored tile lost its type during
-                // the spin (can happen if LWC re-rendered mid-interval and the
-                // find() briefly returned a stale or re-proxied object).
-                // Re-apply type/cssClass from the pre-spin snapshot if needed.
+                // Integrity guard: re-apply type/cssClass from pre-spin snapshot
+                // if LWC re-rendered mid-interval and returned a stale proxy.
                 plan.forEach(({ id, originalType, originalClass }) => {
                     if (!originalType || originalType === 'normal') return;
                     const tile = this.letters.find(t => t.id === id);
@@ -732,7 +708,6 @@ export default class mGame extends LightningElement {
                 ensureVowel(this.letters);
                 capRareLetters(this.letters);
                 this.scrambling = false;
-                // Mark initial scramble done so subsequent scrambles lock colored tiles
                 if (!this._initialScrambleDone) this._initialScrambleDone = true;
                 this._checkCurrentWordValidity();
             }
@@ -794,7 +769,6 @@ export default class mGame extends LightningElement {
                 }
                 this._lastSubmitTime = now;
 
-                // Reset streak after 5s of inactivity
                 clearTimeout(this._streakTimeout);
                 this._streakTimeout = setTimeout(() => {
                     this.streakCount = 0;
@@ -816,8 +790,6 @@ export default class mGame extends LightningElement {
                 }
 
                 // Increment counter on all lightning tiles NOT used in this word
-                // Default: starts at 2, increments by 2, max 10
-                // gold_knuckle: starts at 3, increments by 3, max 15
                 const isGoldKnuckle = this.activeItems.includes('gold_knuckle');
                 const counterStep   = isGoldKnuckle ? 3 : 2;
                 const counterMax    = isGoldKnuckle ? 15 : 10;
@@ -838,20 +810,18 @@ export default class mGame extends LightningElement {
                     this._gauntletsActivations++;
                 }
 
-                // Crystal Earrings: +5 bonus the 2nd time a word is spelled (once per word per game)
-                // NOTE: check is done AFTER wordsSpelledLog.push, so prevCount includes current submission
+                // Crystal Earrings: +word.length bonus the 2nd time a word is spelled
                 if (this.activeItems.includes('crystal_earrings')) {
                     const word = this.currentWord.toLowerCase();
                     const timesSpelled = this.wordsSpelledLog.filter(w => w.toLowerCase() === word).length;
-                    // timesSpelled === 2 means this is exactly the 2nd spelling
                     if (timesSpelled === 2 && !this._earringsBonusedWords.has(word)) {
-                        this.lastScore += word.length; // +1 per letter
+                        this.lastScore += word.length;
                         this._earringsActivations++;
                         this._earringsBonusedWords.add(word);
                     }
                 }
 
-                // Encyclopedia: track all letters used in submitted word
+                // Encyclopedia: track all letters used; award +25 bonus on completion
                 if (this.activeItems.includes('encyclopedia') && !this._encyclopediaAwarded) {
                     [...this.currentWord].forEach(ch => this._usedLetters.add(ch.toUpperCase()));
                     const allLetters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -867,7 +837,6 @@ export default class mGame extends LightningElement {
                 this._playAudio('correct');
 
                 this.currentWord = '';
-
                 this._resetUsedTiles();
             } else {
                 this.invalidMessage = 'Invalid word';
@@ -876,10 +845,6 @@ export default class mGame extends LightningElement {
                 setTimeout(() => { this.invalidMessage = ''; }, 3000);
             }
         });
-    }
-
-    handleWordClick(event) {
-        console.log(`Clicked word: ${event.target.textContent}`);
     }
 
     startBackspaceHold() {
@@ -897,10 +862,8 @@ export default class mGame extends LightningElement {
         if (!code) return;
         const idx = this.selectedItemCodes.indexOf(code);
         if (idx > -1) {
-            // Deselect
             this.selectedItemCodes = this.selectedItemCodes.filter(c => c !== code);
         } else if (this.selectedItemCodes.length < 2) {
-            // Select
             this.selectedItemCodes = [...this.selectedItemCodes, code];
         }
     }
@@ -914,14 +877,11 @@ export default class mGame extends LightningElement {
     }
 
     handleImgError(event) {
-        // Fallback if item image fails to load
         event.target.style.display = 'none';
     }
 
     handleItemConfirm() {
-        // If items are available, require 2 selections before starting
         if (this.availableItems.length > 0 && !this.canConfirmItems) return;
-        // Store selected item codes
         this.activeItems = [...this.selectedItemCodes];
         this._startGame();
     }
@@ -931,22 +891,6 @@ export default class mGame extends LightningElement {
     showChangelog()  { this.isChangelogVisible = true; }
     hideChangelog()  { this.isChangelogVisible = false; }
     disableContextMenu(event) { event.preventDefault(); }
-
-    _blockDevtools(event) {
-        // Block F12, Ctrl+Shift+I/J/C/U, Ctrl+U
-        const key = event.key;
-        const ctrl = event.ctrlKey || event.metaKey;
-        const shift = event.shiftKey;
-
-        if (
-            key === 'F12' ||
-            (ctrl && shift && ['I','i','J','j','C','c'].includes(key)) ||
-            (ctrl && ['U','u'].includes(key))
-        ) {
-            event.preventDefault();
-            event.stopPropagation();
-        }
-    }
 
     // ─── Timer ───────────────────────────────────────────────────────────────
 
@@ -962,14 +906,6 @@ export default class mGame extends LightningElement {
 
                 this.gameOver = true;
                 this._playAudio('gameover');
-                console.log(
-                    `%c🎮 Game Over — Words spelled (${this.wordsSpelledLog.length}):`,
-                    'font-weight:bold; color:#ff4c4c;',
-                    '\n' + (this.wordsSpelledLog.length
-                        ? this.wordsSpelledLog.map((w, i) => `  ${i + 1}. ${w}`).join('\n')
-                        : '  (none)')
-                );
-                console.log(`%c+${wordBonus}pts word count bonus applied`, 'color:#4CAF50;');
                 this._submitAndRefreshLeaderboard();
                 return;
             }
@@ -979,7 +915,6 @@ export default class mGame extends LightningElement {
     }
 
     pauseTimer(seconds) {
-        // Frozen Heart item: extend freeze duration from 10s to 15s
         const isFrozenHeart = this.activeItems.includes('frozen_heart');
         const duration = isFrozenHeart ? 15 : seconds;
         if (isFrozenHeart) this._frozenHeartActivations++;
@@ -1044,12 +979,9 @@ export default class mGame extends LightningElement {
         const el = document.createElement('div');
         el.className = 'ice-glow-overlay';
 
-        // Animation: fade in over 2s, hold, fade out over final 3s
-        // Total duration matches freeze timer exactly
         const totalMs = seconds * 1000;
         const fadeIn  = 2;
         const fadeOut = 3;
-        const hold    = seconds - fadeIn - fadeOut;
 
         el.style.cssText = `
             position: fixed;
@@ -1067,7 +999,6 @@ export default class mGame extends LightningElement {
             animation: iceGlowAnim ${totalMs}ms ease-in-out forwards;
         `;
 
-        // Inject keyframe scoped to this duration into document head
         const styleId = 'mGame-ice-glow-style';
         let styleEl = document.getElementById(styleId);
         if (!styleEl) {
@@ -1102,8 +1033,6 @@ export default class mGame extends LightningElement {
         if (styleEl) styleEl.remove();
     }
 
-
-
     // ─── Letter / tile generation ─────────────────────────────────────────────
 
     generateLetters() {
@@ -1119,15 +1048,13 @@ export default class mGame extends LightningElement {
         let tiles;
 
         if (this.isFirstLoad) {
-            // Flame fixed at index 0 (row 1 left), gem fixed at index 3 (row 1 right).
-            // The 14 normal tiles are shuffled into the remaining 14 positions.
             const normals = shuffle(Array.from({ length: 14 }, () => createTile('normal')));
             tiles = [
-                createTile('flame'), // index 0 — row 1 leftmost
+                createTile('flame'),
                 normals[0],
                 normals[1],
-                createTile('gem'),   // index 3 — row 1 rightmost
-                ...normals.slice(2)  // indices 4-15
+                createTile('gem'),
+                ...normals.slice(2)
             ];
             this.isFirstLoad = false;
         } else {
@@ -1142,32 +1069,11 @@ export default class mGame extends LightningElement {
 
     generateFloatingWords() {
         const words = [
-            'aurora',       // A
-            'bioluminescent', // B
-            'chrysalis',    // C
-            'duskfall',     // D
-            'ephemeral',    // E
-            'fugacious',    // F
-            'gossamer',     // G
-            'halcyon',      // H
-            'iridescent',   // I
-            'juxtapose',    // J
-            'kinesthesia',  // K
-            'labyrinth',    // L
-            'maelstrom',    // M
-            'nocturnal',    // N
-            'obsidian',     // O
-            'phosphene',    // P
-            'quixotic',     // Q
-            'resplendent',  // R
-            'solstice',     // S
-            'twilight',     // T
-            'umbra',        // U
-            'vermillion',   // V
-            'wanderlust',   // W
-            'xenolith',     // X
-            'yesteryear',   // Y
-            'zephyr'        // Z
+            'aurora','bioluminescent','chrysalis','duskfall','ephemeral',
+            'fugacious','gossamer','halcyon','iridescent','juxtapose',
+            'kinesthesia','labyrinth','maelstrom','nocturnal','obsidian',
+            'phosphene','quixotic','resplendent','solstice','twilight',
+            'umbra','vermillion','wanderlust','xenolith','yesteryear','zephyr'
         ];
 
         this.floatingWords = Array.from({ length: 25 }, (_, i) => {
@@ -1187,7 +1093,7 @@ export default class mGame extends LightningElement {
         });
     }
 
-    // ─── Private helpers ─────────────────────────────────────────────────────
+    // ─── Private helpers ──────────────────────────────────────────────────────
 
     _addMedals(entries, scoreType = 'green') {
         const filledEntries = entries ? [...entries] : [];
@@ -1205,10 +1111,8 @@ export default class mGame extends LightningElement {
 
         return filledEntries.map((entry, index) => ({
             ...entry,
-            // Resolve display name: formula field first, then relationship, then fallback
             Player_Name__c: entry.Player_Name__c
                 || (entry.Player__r && entry.Player__r.Name)
-                || entry.Player_Name__c
                 || '—',
             medal:         MEDALS[index] || '',
             rank:          index + 1,
@@ -1217,16 +1121,13 @@ export default class mGame extends LightningElement {
         }));
     }
 
-    // Keep public alias for backward compat if anything outside calls it
-    addMedals(entries) { return this._addMedals(entries); }
-
     _loadItems(attempt = 1) {
         getAvailableItems()
             .then(data => {
+                // ItemWrapper fields (Id, Name, description, code, imageUrl)
+                // map directly — no manual field remapping needed.
                 this.availableItems = data.map(item => ({
                     ...item,
-                    // ImageUrl built server-side — works on public Experience Cloud sites
-                    imageUrl:   item.ImageUrl || item.imageUrl || '',
                     isSelected: false,
                     cssClass:   'item-card'
                 }));
@@ -1240,9 +1141,9 @@ export default class mGame extends LightningElement {
     }
 
     _refreshAllLeaderboards() {
-        if (this.topScoresResult)   refreshApex(this.topScoresResult);
-        if (this.totalWordsResult)  refreshApex(this.totalWordsResult);
-        if (this.bestWordsResult)   refreshApex(this.bestWordsResult);
+        if (this.topScoresResult)  refreshApex(this.topScoresResult);
+        if (this.totalWordsResult) refreshApex(this.totalWordsResult);
+        if (this.bestWordsResult)  refreshApex(this.bestWordsResult);
     }
 
     _startGame() {
@@ -1252,21 +1153,21 @@ export default class mGame extends LightningElement {
             this.playerName = 'Anonymous';
         }
 
-        this.isGameStarted  = true;
-        this.showTimer      = true;
-        this.floatingWords  = [];
-        this.wordsSpelledLog     = [];
-        this.streakCount         = 0;
-        this._lastSubmitTime     = 0;
-        this._usedLetters         = new Set();
-        this._encyclopediaAwarded = false;
-        this._gauntletsActivations  = 0;
+        this.isGameStarted           = true;
+        this.showTimer               = true;
+        this.floatingWords           = [];
+        this.wordsSpelledLog         = [];
+        this.streakCount             = 0;
+        this._lastSubmitTime         = 0;
+        this._usedLetters            = new Set();
+        this._encyclopediaAwarded    = false;
+        this._gauntletsActivations   = 0;
         this._frozenHeartActivations = 0;
         this._earringsActivations    = 0;
         this._earringsBonusedWords   = new Set();
         this._goldKnuckleTotalBonus  = 0;
-        this._rainbowGemActivations = 0;
-        this._magicMirrorWords      = [];
+        this._rainbowGemActivations  = 0;
+        this._magicMirrorWords       = [];
         clearTimeout(this._streakTimeout);
         // Pocket Watch item: start with 135s instead of default 120s
         this.timeLeft = this.activeItems.includes('pocket_watch') ? 135 : 120;
@@ -1279,76 +1180,61 @@ export default class mGame extends LightningElement {
         }, 100);
     }
 
-    // Public aliases used by key handler
-    startGameFromEnter()  { this.handleItemConfirm(); }
-    resetGameFromEnter()  { if (this.gameOver) this._resetGame(); }
+    startGameFromEnter() { this.handleItemConfirm(); }
+    resetGameFromEnter() { if (this.gameOver) this._resetGame(); }
 
     _resetGame() {
         this.isResetting = true;
 
         setTimeout(() => {
-            this.isFirstLoad        = true;
-            this.isGameStarted      = false;
-            this.showTimer          = false;
-            this.gameOver           = false;
-            this.timeLeft           = 120;
-            this.currentWord        = '';
-            this.usedTileIds        = [];
-            this.lastSubmittedWord  = '';
-            this.lastScore          = 0;
-            this.lastWordScore      = 0;
-            this.scrambling         = false;
-            this.floatingWords      = [];
-            this.letters            = [];
-            this.bestWord           = '';
-            this.bestWordScore      = 0;
-            this.wordCount          = 0;
-            this.hasSubmittedFirstWord = false;
-            this._initialScrambleDone  = false;
-            this.wordsSpelledLog    = [];
-            this._usedLetters          = new Set();
-            this._encyclopediaAwarded  = false;
-            this._gauntletsActivations  = 0;
-        this._frozenHeartActivations = 0;
-        this._earringsActivations    = 0;
-        this._earringsBonusedWords   = new Set();
-        this._goldKnuckleTotalBonus  = 0;
-        this._rainbowGemActivations = 0;
-        this._magicMirrorWords      = [];
-            this.showEncyclopediaBonus = false;
-            this._initialFocusDone  = false;
-            this.streakCount        = 0;
-            this._lastSubmitTime    = 0;
+            this.isFirstLoad             = true;
+            this.isGameStarted           = false;
+            this.showTimer               = false;
+            this.gameOver                = false;
+            this.timeLeft                = 120;
+            this.currentWord             = '';
+            this.usedTileIds             = [];
+            this.lastSubmittedWord       = '';
+            this.lastScore               = 0;
+            this.lastWordScore           = 0;
+            this.scrambling              = false;
+            this.floatingWords           = [];
+            this.letters                 = [];
+            this.bestWord                = '';
+            this.bestWordScore           = 0;
+            this.wordCount               = 0;
+            this.hasSubmittedFirstWord   = false;
+            this._initialScrambleDone    = false;
+            this.wordsSpelledLog         = [];
+            this._usedLetters            = new Set();
+            this._encyclopediaAwarded    = false;
+            this._gauntletsActivations   = 0;
+            this._frozenHeartActivations = 0;
+            this._earringsActivations    = 0;
+            this._earringsBonusedWords   = new Set();
+            this._goldKnuckleTotalBonus  = 0;
+            this._rainbowGemActivations  = 0;
+            this._magicMirrorWords       = [];
+            this.showEncyclopediaBonus   = false;
+            this._initialFocusDone       = false;
+            this.streakCount             = 0;
+            this._lastSubmitTime         = 0;
             clearTimeout(this._streakTimeout);
-
             clearInterval(this.timerInterval);
 
             this.generateLetters();
             this.generateFloatingWords();
             this.isResetting = false;
-
-
-
             this._checkCurrentWordValidity();
         }, 1000);
     }
 
     _resetUsedTiles() {
-        // Build the list of bonus tile types earned at this word milestone.
-        // Every  4 words → +1 flame
-        // Every  9 words → +1 gem
-        // Every 15 words → +1 earth
         const bonusTiles = [];
         if (this.wordCount % 4  === 0 && this.wordCount > 0) bonusTiles.push('flame');
         if (this.wordCount % 9  === 0 && this.wordCount > 0) bonusTiles.push('gem');
         if (this.wordCount % 15 === 0 && this.wordCount > 0) bonusTiles.push('lightning');
 
-        // Assign refreshed tiles.
-        // Used tiles are always consumed and reset to normal with a new letter,
-        // unless a milestone bonus replaces them with a specific colored type.
-        // NOTE: colored tile letter-locking only applies during scrambles (handleScramble),
-        // not here — tiles used in a valid word are always consumed.
-        // Collect letters currently on the grid (non-used tiles) to avoid duplicates on colored tiles
         const gridLetters = new Set(
             this.letters
                 .filter(t => !this.usedTileIds.includes(t.id))
@@ -1366,19 +1252,17 @@ export default class mGame extends LightningElement {
             tile.cssClass = tileClassForType(newType);
             tile.counter  = newType === 'lightning' ? (this.activeItems.includes('gold_knuckle') ? 3 : 2) : 0;
 
-            // All tiles: pick a letter not already on the grid or on a colored tile
             let letter = chooseRandomLetter();
             for (let i = 0; i < 26 && gridLetters.has(letter.toUpperCase()); i++) {
                 letter = chooseRandomLetter();
             }
             tile.letter = letter;
-            gridLetters.add(letter.toUpperCase()); // mark as occupied for subsequent tiles
+            gridLetters.add(letter.toUpperCase());
         });
 
         ensureVowel(this.letters);
         capRareLetters(this.letters);
 
-        // Arc flash if a lightning tile was just spawned
         if (bonusTiles.includes('lightning')) {
             this._arcFlash();
         }
@@ -1389,10 +1273,10 @@ export default class mGame extends LightningElement {
     }
 
     _calculateScore(usedIds) {
-        let baseScore     = 0;
-        let flameCount    = 0;
-        let gemCount      = 0;
-        let earthCount    = 0;
+        let baseScore      = 0;
+        let flameCount     = 0;
+        let gemCount       = 0;
+        let lightningCount = 0; // renamed from earthCount for clarity
         let chocolateCount = 0;
 
         usedIds.forEach(id => {
@@ -1404,55 +1288,58 @@ export default class mGame extends LightningElement {
             switch (tile.type) {
                 case 'flame':     flameCount++;     break;
                 case 'gem':       gemCount++;       break;
-                case 'lightning': earthCount++;     break;
+                case 'lightning': lightningCount++; break;
                 case 'chocolate': chocolateCount++; break;
             }
         });
 
-        // Length bonus: 3=+0, 4=+1, 5=+3, 6=+5, 7=+7, 8=+9, ...
-        // Each step beyond 3 letters adds an odd-number progression (+1,+3,+5,...)
         const len = usedIds.length;
         baseScore += len >= 4 ? (len - 4) * 2 + 1 : 0;
 
         const boostMultiplier =
-            (1 + 0.30 * flameCount)    *
-            (1 + 0.45 * gemCount)      *
-            (1 + 0.30 * chocolateCount)*
-            (1 + 0.60 * earthCount);
+            (1 + 0.30 * flameCount)     *
+            (1 + 0.45 * gemCount)       *
+            (1 + 0.30 * chocolateCount) *
+            (1 + 0.60 * lightningCount);
 
         return Math.ceil(baseScore * boostMultiplier);
     }
 
     _addFloatingWord(word) {
-        const id       = Date.now();
-        const top      = Math.random() * 100;
-        const left     = Math.random() * 100;
-        const duration = 6 + Math.random() * 4;
+        const id        = Date.now();
+        const top       = Math.random() * 100;
+        const left      = Math.random() * 100;
+        const duration  = 6 + Math.random() * 4;
         const animation = ANIMATION_TYPES[Math.floor(Math.random() * ANIMATION_TYPES.length)];
 
-        const tiles      = this.usedTileIds.map(id => this.letters.find(t => t.id === id));
-        const hasFlame   = tiles.some(t => t?.type === 'flame');
-        const hasGem     = tiles.some(t => t?.type === 'gem');
-        const hasChoc    = tiles.some(t => t?.type === 'chocolate');
-        const hasEarth   = tiles.some(t => t?.type === 'lightning');
+        const tiles    = this.usedTileIds.map(id => this.letters.find(t => t.id === id));
+        const hasFlame = tiles.some(t => t?.type === 'flame');
+        const hasGem   = tiles.some(t => t?.type === 'gem');
+        const hasChoc  = tiles.some(t => t?.type === 'chocolate');
+        const hasEarth = tiles.some(t => t?.type === 'lightning');
 
         let typeClass = '';
-        if (hasEarth)    typeClass = 'lightning-word';
-        else if (hasChoc) typeClass = 'chocolate-word';
-        else if (hasGem)  typeClass = 'gem-word';
+        if (hasEarth)      typeClass = 'lightning-word';
+        else if (hasChoc)  typeClass = 'chocolate-word';
+        else if (hasGem)   typeClass = 'gem-word';
         else if (hasFlame) typeClass = 'flame-word';
 
-        this.floatingWords = [...this.floatingWords, {
+        const newEntry = {
             id,
             text: word,
             computedClass: `floating-word ${animation} ${typeClass}`,
             style: `top:${top}vh; left:${left}vw; animation-delay:0s; animation-duration:${duration}s;`
-        }];
+        };
+
+        // Prune oldest entries to keep the reactive array bounded
+        const trimmed = this.floatingWords.length >= MAX_FLOATING_WORDS
+            ? this.floatingWords.slice(-(MAX_FLOATING_WORDS - 1))
+            : this.floatingWords;
+
+        this.floatingWords = [...trimmed, newEntry];
     }
 
     _shakeBuilder() {
-        // Shake the inner tiles container — not .selected-row2 which has
-        // transform: translate(-50%,-50%) for centering that shake would override.
         const builder = this.template.querySelector('.selected-tiles');
         if (builder) {
             builder.classList.add('shake');
@@ -1474,13 +1361,10 @@ export default class mGame extends LightningElement {
     }
 
     _checkCurrentWordValidity() {
-        // No letters selected: clear invalid state entirely.
         if (this.currentWord.length === 0) {
             this.isCurrentWordInvalid = false;
             return;
         }
-        // 1–2 letters: always invalid (too short to submit).
-        // 3+ letters: check dictionary.
         if (this.currentWord.length < 3) {
             this.isCurrentWordInvalid = true;
             return;
@@ -1494,27 +1378,28 @@ export default class mGame extends LightningElement {
             });
     }
 
-    // Keep public alias used by startBackspaceHold
-    checkCurrentWordValidity() { this._checkCurrentWordValidity(); }
-
     _loadDictionary(attempt = 1) {
-        getDictionaryContent()
-            .then(base64 => {
-                const decodedText   = atob(base64);
-                this.dictionarySet  = new Set(decodedText.split('\n').map(w => w.trim().toLowerCase()));
+        // Fetch the dictionary directly from its Static Resource URL — avoids an
+        // Apex round-trip and works on public Experience Cloud sites.
+        // IMPORTANT: the 'dictionary' Static Resource must be set to Public visibility.
+        fetch(DICTIONARY_URL)
+            .then(res => {
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return res.text();
+            })
+            .then(text => {
+                this.dictionarySet    = new Set(
+                    text.split('\n').map(w => w.trim().toLowerCase()).filter(Boolean)
+                );
                 this.dictionaryLoaded = true;
             })
             .catch(err => {
                 console.error(`Dictionary load failed (attempt ${attempt}):`, err);
-                // Retry with backoff — dictionary is critical, keep trying
                 if (attempt < 5) {
                     setTimeout(() => this._loadDictionary(attempt + 1), attempt * 800);
                 }
             });
     }
-
-
-
 
     _submitAndRefreshLeaderboard() {
         submitLeaderboardEntry({
@@ -1562,7 +1447,6 @@ export default class mGame extends LightningElement {
                 event.preventDefault();
                 this.handleScramble();
             } else if (event.key === 'Backspace' && !event.repeat) {
-                // Start hold timer on keydown — fires clear-all after 500ms
                 if (this.isGameStarted && this.usedTileIds.length > 0) {
                     event.preventDefault();
                     this._backspaceHeld = false;
@@ -1586,17 +1470,12 @@ export default class mGame extends LightningElement {
 
         if (event.key === 'Backspace') {
             clearTimeout(this.holdTimeout);
-            // Only delete one letter on keyup if the hold timer didn't already fire
             if (!this._backspaceHeld && this.isGameStarted && this.usedTileIds.length > 0) {
                 this.handleShortBackspace();
             }
             this._backspaceHeld = false;
         }
     }
-
-    // Public aliases bound via window.addEventListener (used before renaming)
-    handleKeyPress = (e) => this._handleKeyPress(e);
-    handleKeyUp    = (e) => this._handleKeyUp(e);
 
     _selectLetterByKey(letter) {
         if (this.scrambling) return;
@@ -1612,9 +1491,6 @@ export default class mGame extends LightningElement {
         this.currentWord += tile.letter;
         this._checkCurrentWordValidity();
     }
-
-    // Keep public alias used by greyOutSelectedTiles (template or subclass)
-    selectLetterByKey(letter) { this._selectLetterByKey(letter); }
 
     greyOutSelectedTiles() {
         this.usedTileIds.forEach(id => {

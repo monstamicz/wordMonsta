@@ -1,8 +1,8 @@
 <template>
-    <template if:true={showLogin}>
+    <template lwc:if={showLogin}>
         <c-m-login onloginsuccess={handleLoginSuccess}></c-m-login>
     </template>
-    <template if:false={showLogin}>
+    <template lwc:else>
         <c-m-game onlogout={handleLogout}></c-m-game>
     </template>
 </template>
